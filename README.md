@@ -1,7 +1,7 @@
 
 # EnerFlow — Regional electricity demand forecasting
 
-**Mustapha HARRACHI · ECE Paris · Data & AI engineering portfolio**
+**Mustapha HARRACHI Eddy ENG-LLORET · ECE Paris · Data & AI engineering**
 
 Can a small, auditable model improve **next-day regional electricity demand** forecasts over repeating the demand from the same weekday one week earlier? EnerFlow turns public RTE half-hourly observations into validated daily energy indicators, then compares a weekly reference with a causal Ridge model. In the held-out June 2025 period, the Ridge model **did not beat the reference**. This negative result is part of the project, not hidden by model selection on the test set.
 
