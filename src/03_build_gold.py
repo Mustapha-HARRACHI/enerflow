@@ -1,18 +1,21 @@
 
 from pathlib import Path
-import duckdb
 
-SILVER = Path("data/processed/rte_silver.parquet")
-GOLD = Path("data/processed/gold")
-GOLD.mkdir(parents=True, exist_ok=True)
+from s3_utils import IS_S3, connect, data_path, exists, list_files
 
-if not SILVER.exists():
+# Local by default; set ENERFLOW_DATA=s3://<bucket>/<prefix> to use Onyxia S3
+SILVER = data_path("processed", "rte_silver.parquet")
+GOLD = data_path("processed", "gold")
+if not IS_S3:
+    Path(GOLD).mkdir(parents=True, exist_ok=True)
+
+con = connect()
+
+if not exists(con, SILVER):
     raise FileNotFoundError(f"Missing Silver file: {SILVER}")
 
-con = duckdb.connect()
-
 # 1. Daily energy indicators, using UTC calendar days
-con.execute("""
+con.execute(f"""
     CREATE TEMP TABLE gold_daily AS
     SELECT
         code_insee_region,
@@ -29,9 +32,7 @@ con.execute("""
         100.0 * SUM(production_enr_mw)
             / NULLIF(SUM(consommation_mw), 0)
             AS couverture_enr_pct
-    FROM read_parquet(
-        'data/processed/rte_silver.parquet'
-    )
+    FROM read_parquet('{SILVER}')
     GROUP BY 1, 2, 3
 """)
 
@@ -62,11 +63,9 @@ con.execute("""
 """)
 
 # 3. Quality checks before export
-silver_rows = con.execute("""
+silver_rows = con.execute(f"""
     SELECT COUNT(*)
-    FROM read_parquet(
-        'data/processed/rte_silver.parquet'
-    )
+    FROM read_parquet('{SILVER}')
 """).fetchone()[0]
 
 daily_rows = con.execute(
@@ -91,23 +90,23 @@ assert incomplete_days == 0, (
 )
 
 # 4. Export Gold datasets to Parquet
-con.execute("""
+con.execute(f"""
     COPY (
         SELECT *
         FROM gold_daily
         ORDER BY code_insee_region, date_utc
     )
-    TO 'data/processed/gold/regional_daily.parquet'
+    TO '{GOLD}/regional_daily.parquet'
     (FORMAT PARQUET, COMPRESSION ZSTD)
 """)
 
-con.execute("""
+con.execute(f"""
     COPY (
         SELECT *
         FROM gold_regional
         ORDER BY classement
     )
-    TO 'data/processed/gold/regional_summary.parquet'
+    TO '{GOLD}/regional_summary.parquet'
     (FORMAT PARQUET, COMPRESSION ZSTD)
 """)
 
@@ -138,7 +137,8 @@ for row in results:
     print(row)
 
 print("\n=== GOLD FILES ===")
-for path in sorted(GOLD.glob("*.parquet")):
-    print(path, path.stat().st_size, "bytes")
+print("Storage:", "Onyxia S3" if IS_S3 else "local disk")
+for path, size in list_files(con, f"{GOLD}/*.parquet"):
+    print(path, size, "bytes")
 
 con.close()

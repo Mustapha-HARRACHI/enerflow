@@ -2,16 +2,23 @@
 from pathlib import Path
 import json
 import hashlib
-import duckdb
 
-RAW = Path("data/raw/rte_energy.csv")
-OUT = Path("data/processed")
-OUT.mkdir(parents=True, exist_ok=True)
+from s3_utils import IS_S3, connect, data_path, exists, read_bytes
 
-if not RAW.exists():
+# Local by default; set ENERFLOW_DATA=s3://<bucket>/<prefix> to use Onyxia S3
+RAW = data_path("raw", "rte_energy.csv")
+SILVER = data_path("processed", "rte_silver.parquet")
+REJECTED = data_path("processed", "silver_rejected.csv")
+QUALITY = data_path("processed", "silver_quality.json")
+
+# A local copy of the quality report is always kept
+LOCAL_OUT = Path("data/processed")
+LOCAL_OUT.mkdir(parents=True, exist_ok=True)
+
+con = connect()
+
+if not exists(con, RAW):
     raise FileNotFoundError(f"Missing Bronze file: {RAW}")
-
-con = duckdb.connect()
 
 # 1. Read Bronze without modifying the source
 con.execute("""
@@ -23,7 +30,7 @@ con.execute("""
         header=true,
         all_varchar=true
     )
-""", [str(RAW)])
+""", [RAW])
 
 # 2. Convert measurements to explicit types
 con.execute("""
@@ -126,30 +133,30 @@ assert raw_count == silver_count + rejected_count
 assert duplicate_keys == 0, "Duplicate keys remain in Silver"
 
 # 6. Export Parquet and rejected rows
-con.execute("""
+con.execute(f"""
     COPY (
         SELECT *
         FROM silver
         ORDER BY code_insee_region, date_heure_utc
     )
-    TO 'data/processed/rte_silver.parquet'
+    TO '{SILVER}'
     (FORMAT PARQUET, COMPRESSION ZSTD)
 """)
 
-con.execute("""
+con.execute(f"""
     COPY (
         SELECT *
         FROM checked
         WHERE rejection_reason IS NOT NULL
     )
-    TO 'data/processed/silver_rejected.csv'
+    TO '{REJECTED}'
     (HEADER, DELIMITER ',')
 """)
 
 # 7. Save reproducible quality metrics
 report = {
-    "source": str(RAW),
-    "source_sha256": hashlib.sha256(RAW.read_bytes()).hexdigest(),
+    "source": RAW,
+    "source_sha256": hashlib.sha256(read_bytes(con, RAW)).hexdigest(),
     "raw_rows": raw_count,
     "silver_rows": silver_count,
     "rejected_rows": rejected_count,
@@ -157,13 +164,22 @@ report = {
     "rejection_reasons": dict(rejections),
 }
 
-(OUT / "silver_quality.json").write_text(
+local_report = LOCAL_OUT / "silver_quality.json"
+local_report.write_text(
     json.dumps(report, indent=2),
     encoding="utf-8"
 )
 
+if IS_S3:
+    con.execute(f"""
+        COPY (SELECT * FROM read_json_auto('{local_report}'))
+        TO '{QUALITY}' (FORMAT JSON)
+    """)
+
 print("=== ENERFLOW SILVER ===")
 print(json.dumps(report, indent=2))
-print("\nSilver: data/processed/rte_silver.parquet")
-print("Rejected: data/processed/silver_rejected.csv")
+print("\nStorage:", "Onyxia S3" if IS_S3 else "local disk")
+print("Silver:", SILVER)
+print("Rejected:", REJECTED)
+print("Quality report:", QUALITY)
 con.close()
