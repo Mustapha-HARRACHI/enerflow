@@ -1,0 +1,12 @@
+{
+  "gold_validation": {
+    "expected_regions": {
+      "32": "Hauts-de-France",
+      "53": "Bretagne",
+      "76": "Occitanie"
+    },
+    "start_date": "2025-01-01",
+    "end_date": "2025-06-30",
+    "intervals_per_day": 48
+  }
+}

@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from s3_utils import IS_S3, connect, data_path, exists, list_files
+from gold_validation import load_validation_config, validate_gold
 
 # Local by default; set ENERFLOW_DATA=s3://<bucket>/<prefix> to use Onyxia S3
 SILVER = data_path("processed", "rte_silver.parquet")
@@ -62,32 +63,62 @@ con.execute("""
     FROM totals
 """)
 
-# 3. Quality checks before export
-silver_rows = con.execute(f"""
+# 3. Structural checks before export; snapshot-specific totals are reported,
+# not used as pipeline gates.
+silver_regions = con.execute(f"""
+    SELECT
+        code_insee_region,
+        libelle_region,
+        MIN(CAST(date_heure_utc AT TIME ZONE 'UTC' AS DATE)),
+        MAX(CAST(date_heure_utc AT TIME ZONE 'UTC' AS DATE)),
+        COUNT(*),
+        SUM(consommation_mw) * 0.5,
+        SUM(production_enr_mw) * 0.5
+    FROM read_parquet('{SILVER}')
+    GROUP BY 1, 2
+""").fetchall()
+
+duplicate_keys = con.execute(f"""
+    SELECT COUNT(*) FROM (
+        SELECT code_insee_region, date_heure_utc
+        FROM read_parquet('{SILVER}')
+        GROUP BY 1, 2
+        HAVING COUNT(*) > 1
+    )
+""").fetchone()[0]
+
+invalid_interval_timestamps = con.execute(f"""
     SELECT COUNT(*)
     FROM read_parquet('{SILVER}')
+    WHERE date_part('minute', date_heure_utc) NOT IN (0, 30)
+       OR date_part('second', date_heure_utc) <> 0
 """).fetchone()[0]
 
-daily_rows = con.execute(
-    "SELECT COUNT(*) FROM gold_daily"
-).fetchone()[0]
-
-regional_rows = con.execute(
-    "SELECT COUNT(*) FROM gold_regional"
-).fetchone()[0]
-
-incomplete_days = con.execute("""
-    SELECT COUNT(*)
+daily_rows_data = con.execute("""
+    SELECT code_insee_region, libelle_region, date_utc, nb_intervalles,
+           consommation_estimee_mwh, production_enr_estimee_mwh
     FROM gold_daily
-    WHERE nb_intervalles <> 48
-""").fetchone()[0]
+""").fetchall()
 
-assert silver_rows == 26064
-assert daily_rows == 543
-assert regional_rows == 3
-assert incomplete_days == 0, (
-    f"{incomplete_days} incomplete region-days"
+regional_rows_data = con.execute("""
+    SELECT code_insee_region, libelle_region, nb_jours, nb_intervalles,
+           consommation_estimee_mwh, production_enr_estimee_mwh
+    FROM gold_regional
+""").fetchall()
+
+validation_config = load_validation_config()
+counts = validate_gold(
+    silver_regions,
+    daily_rows_data,
+    regional_rows_data,
+    duplicate_keys,
+    invalid_interval_timestamps,
+    **validation_config,
 )
+silver_rows = counts["silver_rows"]
+daily_rows = counts["daily_rows"]
+regional_rows = counts["regional_rows"]
+incomplete_days = 0
 
 # 4. Export Gold datasets to Parquet
 con.execute(f"""
