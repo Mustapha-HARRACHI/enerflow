@@ -9,7 +9,7 @@ Question de recherche : « Quelle part de la consommation électrique de trois r
 
 La source est l’export CSV du jeu RTE éCO2mix régional consolidé et définitif sur [ODRÉ](https://odre.opendatasoft.com/explore/dataset/eco2mix-regional-cons-def/), sous Licence Ouverte 2.0. La requête de `src/01_extract_rte.py` sélectionne les champs régionaux, l’horodatage, la consommation, les productions éolienne, solaire, hydraulique et bioénergies, ainsi que les échanges physiques, pour trois régions du 1er janvier au 30 juin 2025.
 
-L’instantané original a été acquis le **20 novembre 2026**; il compte 26 070 lignes, 11 colonnes et 2 138 478 octets. Son SHA-256 est `631b87cc0c89a6724ba4b523306bbfdcbe32725b06905167415589ef16237109`. Un téléchargement ultérieur du 22 novembre 2026 avait le même multiensemble de lignes, mais une empreinte différente en raison de l’ordre d’export. Le hash identifie l’instantané original; il n’est pas exigé des téléchargements suivants. Le brut et les sorties locales sont ignorés par Git via `.gitignore`.
+L’instantané original a été acquis le **20 novembre 2026**; il compte 26 070 lignes, 11 colonnes et 2 138 478 octets. Son SHA-256 est `631b87cc0c89a6724ba4b523306bbfdcbe32725b06905167415589ef16237109`. Un téléchargement ultérieur du 22 novembre 2026 avait le même multiensemble de lignes, mais une empreinte différente en raison de l’ordre d’export. L’exécution finale documentée ci-dessous a récupéré de S3 l’original avec son SHA-256 préservé. Le hash identifie l’instantané de référence; il n’est pas exigé des téléchargements suivants. Le brut et les sorties locales sont ignorés par Git via `.gitignore`.
 
 Les mesures sont en MW à pas de 30 minutes. Silver rejette les six lignes correspondant aux heures locales 02:00 et 02:30 qui n’existent pas le 30 mars 2025. Les 26 064 autres lignes ont des identifiants, horodatages et valeurs contrôlés; les clés région/horodatage doivent être uniques. Le rapport qualité est écrit dans `data/processed/silver_quality.json` et, en mode S3, dans l’objet configuré.
 
@@ -106,15 +106,21 @@ Chaque prévision de juin utilise les vraies observations jusqu’à la veille :
 
 ## Preuves d’exécution
 
-Les captures `evidence/01_s3_bronze.png` à `06_s3_processed.png` sont conservées et ne montrent pas de clé ou jeton secret. Elles ont été prises sur Onyxia le 20 novembre 2026. Certaines montrent l’ancienne disposition de préfixes `bronze/`, `silver/`, `gold/`; le code actuel utilise sous `ENERFLOW_DATA` `raw/` et `processed/`. Ces captures documentent des exécutions antérieures et ne doivent pas être présentées comme preuve que les chemins actuels ont été rejoués. Aucun fichier 07 à 12 n’a été trouvé dans les branches, l’historique Git ou les répertoires projet examinés.
+Les captures `01` à `06` sont les preuves historiques de l’exécution du **20 novembre 2026**. Elles sont conservées. Certaines montrent les anciens préfixes `bronze/`, `silver/`, `gold/`; les chemins actuels sous `ENERFLOW_DATA` sont `raw/` et `processed/`. Elles ne prouvent donc pas que les chemins actuels ont été rejoués.
 
-Pour les preuves actuelles, capturez manuellement l’écran du terminal Onyxia après chaque étape ci-dessous. Le nom indique le fichier à enregistrer dans `evidence/`. Gardez visibles la commande, la date et le résultat; ne montrez jamais `~/.aws/credentials`, de variables de clés ni de jetons. Ces commandes produisent les résultats à capturer; elles ne créent pas elles-mêmes de captures d’écran.
+### Validation finale du 11 décembre 2026
 
-| Fichier | Étape à capturer |
+Le commit `352f9e64eedccb328c89c95190fb170a624715fa` a été exécuté sur Onyxia dans le namespace `user-m-harrachi-ece`, avec Python 3.12.3. Le Bronze original a été récupéré depuis S3 et son SHA-256 conservé. Silver a traité 26 070 observations : 26 064 conservées, 6 rejetées et 0 doublon. Gold a produit 543 lignes journalières et 3 synthèses régionales, avec 0 journée-région incomplète. Les traitements Silver et Gold ont été exécutés directement sur S3. La validation indépendante par `Decimal` a réussi. Pytest a réussi : 12 tests en 3,02 s. L’évaluation de prévision et la prédiction d’exemple ont abouti; la MAE de la référence hebdomadaire est 3 509,13 MWh, celle de Ridge 4 298,49 MWh, et alpha vaut 100.
+
+Les images ont été contrôlées visuellement; aucune ne montre de clé d’accès, clé secrète, jeton de session ou fichier de credentials. Les images recadrées ne sont pas réputées montrer les informations absentes de leur cadrage. Les noms ci-dessous identifient le sujet visible, tandis que la date, le namespace et l’environnement d’exécution sont donnés par le relevé de cette validation :
+
+| Fichier | Contenu visible |
 |---|---|
-| `07_silver_s3.png` | Exécution de Silver sur S3 et liste de ses objets. |
-| `08_gold_s3.png` | Exécution de Gold sur S3 et liste des Parquet Gold. |
-| `09_s3_bucket.png` | Liste récursive finale du préfixe S3. |
-| `10_validation.png` | Validation indépendante après synchronisation locale. |
-| `11_tests.png` | Sortie complète de pytest. |
-| `12_forecast_onyxia.png` | Évaluation et exemple de prévision exécutés dans le terminal Onyxia après synchronisation locale. |
+| [`01_s3_bronze.png`](../evidence/01_s3_bronze.png) – [`06_s3_processed.png`](../evidence/06_s3_processed.png) | Captures historiques : dépôt Bronze, traitements, validation indépendante, benchmark et objets S3. Certaines montrent l’ancienne structure de préfixes. |
+| [`07_silver_s3.png`](../evidence/07_silver_s3.png) | Rapport Silver et URI S3, empreinte SHA-256, comptes brut/Silver/rejet/doublons. La date et le namespace ne sont pas cadrés. |
+| [`07b_silver_s3_files.png`](../evidence/07b_silver_s3_files.png) | Liste des fichiers Silver sous S3; l’horodatage visible est le 11 décembre 2026. |
+| [`08_gold_s3.png`](../evidence/08_gold_s3.png) | Comptes Gold, classement régional et URI/tailles des fichiers S3; date et namespace non cadrés. |
+| [`09_s3_bucket.png`](../evidence/09_s3_bucket.png) | Liste du préfixe, avec sorties historiques et nouvelles; commit affiché en en-tête. |
+| [`10_validation.png`](../evidence/10_validation.png) | Recalcul indépendant `Decimal`, valeurs régionales et résultat PASS; date et namespace non cadrés. |
+| [`11_tests.png`](../evidence/11_tests.png) | En-tête avec date, namespace, commit et Python 3.12.3; 12 tests réussis en 3,02 s. |
+| [`12_forecast_onyxia.png`](../evidence/12_forecast_onyxia.png) | Métriques de test, alpha sélectionné et exemple de prédiction; date et namespace non cadrés. |

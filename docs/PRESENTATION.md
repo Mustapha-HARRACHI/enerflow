@@ -31,7 +31,9 @@ Une extension secondaire teste une prévision quotidienne J+1 par Ridge face à 
 
 Bronze conserve le CSV brut localement avant son dépôt S3. Lorsque `ENERFLOW_DATA` pointe vers le bucket, Silver et Gold sont calculés directement dans S3 avec DuckDB `httpfs`. Les sorties sont ensuite synchronisées vers `data/` pour la validation indépendante, le benchmark, les tests et l’extension de prévision, qui utilisent des chemins locaux. Le mode local complet ne demande pas de compte S3.
 
-Les étapes complètes sont décrites dans [docs/TECHNICAL.md](TECHNICAL.md), y compris la configuration S3, les contrôles, les commandes, les limites et le protocole de prévision. Les scripts sont dans [`src/`](../src/); les captures actuellement disponibles sont dans [`evidence/`](../evidence/).
+La validation finale du commit `352f9e6` a été exécutée sur Onyxia le **11 décembre 2026** (Python 3.12.3, namespace `user-m-harrachi-ece`). Les résultats confirmés sont 26 064 lignes Silver, 6 rejets, 0 doublon, 543 lignes Gold, 3 synthèses et 0 journée-région incomplète; Silver et Gold ont été calculés directement sur S3. Le recalcul indépendant Decimal a réussi et les 12 tests ont passé en 3,02 s. La prévision s’est exécutée avec alpha 100; sa MAE Ridge (4 298,49 MWh) dépasse celle de la référence hebdomadaire (3 509,13 MWh).
+
+Les étapes complètes sont décrites dans [docs/TECHNICAL.md](TECHNICAL.md), y compris la configuration S3, les contrôles, les commandes, les limites et le protocole de prévision. Les scripts sont dans [`src/`](../src/). Les captures [01–06](../evidence/) sont historiques (20 novembre); les preuves de validation finale sont [07](../evidence/07_silver_s3.png), [07b](../evidence/07b_silver_s3_files.png), [08](../evidence/08_gold_s3.png), [09](../evidence/09_s3_bucket.png), [10](../evidence/10_validation.png), [11](../evidence/11_tests.png) et [12](../evidence/12_forecast_onyxia.png). Les captures recadrées ne montrent pas toutes la date et le namespace.
 
 ## Limites
 
